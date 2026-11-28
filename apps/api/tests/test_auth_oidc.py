@@ -407,18 +407,6 @@ def test_production_missing_artifacts_dir_raises_startup_error(monkeypatch):
             pass
 
 
-def test_production_default_secret_encryption_key_raises_startup_error(monkeypatch):
-    """Verify that default SECRET_ENCRYPTION_KEY in non-development environment causes a startup error."""
-    from app.core.config import DEFAULT_SECRET_ENCRYPTION_KEY
-    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-    monkeypatch.setattr(settings, "OIDC_AUDIENCE", "hamicloud-api")
-    monkeypatch.setattr(settings, "ARTIFACTS_DIR", "/var/artifacts")
-    monkeypatch.setattr(settings, "SECRET_ENCRYPTION_KEY", DEFAULT_SECRET_ENCRYPTION_KEY)
-
-    with pytest.raises(RuntimeError, match="SECRET_ENCRYPTION_KEY must be changed from the default"):
-        settings.validate_runtime_environment()
-
-
 @pytest.mark.asyncio
 async def test_non_development_missing_oidc_audience_returns_401(mock_rsa_keys, monkeypatch):
     """Verify that in non-development environment, missing OIDC_AUDIENCE at request-time raises 401."""

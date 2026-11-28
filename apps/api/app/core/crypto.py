@@ -1,76 +1,117 @@
 import base64
-import hashlib
+import binascii
 import os
 import uuid
-from typing import Optional
+
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core.config import settings
+from app.core.secret_keys import secret_key_id, validate_active_key
+
+
+_V2_CONTEXT = b"hamicloud/workspace-secret/v2"
+_NONCE_BYTES = 12
+_TAG_BYTES = 16
 
 
 class SecretDecryptionError(ValueError):
-    """Raised when AES-256-GCM authentication tag or AAD verification fails."""
+    """Raised when a secret's format, key, or authentication check fails."""
 
 
-def _derive_aes_key(raw_key: Optional[str] = None) -> bytes:
-    key_str = (raw_key or settings.SECRET_ENCRYPTION_KEY).strip()
-    try:
-        padded = key_str + "=" * ((4 - len(key_str) % 4) % 4)
-        decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
-        if len(decoded) == 32:
-            return decoded
-    except Exception:
-        pass
-    return hashlib.sha256(key_str.encode("utf-8")).digest()
+class WorkspaceSecretCipher:
+    def __init__(self, key: bytes) -> None:
+        validate_active_key(key)
+        self._key = key
+        key_id = secret_key_id(key)
+        self.prefix = f"v2:{key_id}:"
+        self._aad_prefix = _V2_CONTEXT + b"\x00" + bytes.fromhex(key_id)
+
+    def _workspace_key(self, workspace_id: uuid.UUID) -> bytes:
+        return HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=workspace_id.bytes,
+            info=_V2_CONTEXT,
+        ).derive(self._key)
+
+    def _aad(self, workspace_id: uuid.UUID, secret_name: str) -> bytes:
+        return self._aad_prefix + workspace_id.bytes + secret_name.encode("utf-8")
+
+    def encrypt(self, plaintext: str, workspace_id: uuid.UUID, secret_name: str) -> str:
+        nonce = os.urandom(_NONCE_BYTES)
+        ciphertext = AESGCM(self._workspace_key(workspace_id)).encrypt(
+            nonce, plaintext.encode("utf-8"), self._aad(workspace_id, secret_name)
+        )
+        return self.prefix + base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
+
+    def decrypt(self, token: str, workspace_id: uuid.UUID, secret_name: str) -> str:
+        if not token.startswith(self.prefix):
+            raise SecretDecryptionError("Unsupported encrypted secret format or key ID")
+        return _decrypt_payload(
+            token[len(self.prefix) :],
+            self._workspace_key(workspace_id),
+            self._aad(workspace_id, secret_name),
+        )
 
 
-def _build_aad(workspace_id: Optional[uuid.UUID] = None, secret_name: Optional[str] = None) -> Optional[bytes]:
-    if workspace_id is not None and secret_name is not None:
-        return f"{workspace_id}:{secret_name}".encode("utf-8")
-    return None
+def encrypt_secret(plaintext: str, workspace_id: uuid.UUID, secret_name: str) -> str:
+    return WorkspaceSecretCipher(settings.active_secret_key()).encrypt(
+        plaintext, workspace_id, secret_name
+    )
 
 
-def encrypt_secret(
-    plaintext: str,
-    workspace_id: Optional[uuid.UUID] = None,
-    secret_name: Optional[str] = None,
-    key: Optional[str] = None,
+def decrypt_secret(token: str, workspace_id: uuid.UUID, secret_name: str) -> str:
+    return WorkspaceSecretCipher(settings.active_secret_key()).decrypt(
+        token, workspace_id, secret_name
+    )
+
+
+def decrypt_legacy_secret(
+    token: str, workspace_id: uuid.UUID, secret_name: str, legacy_keys: tuple[bytes, ...]
 ) -> str:
-    """Encrypt secret value using AES-256-GCM with a random 96-bit nonce and optional workspace:name AAD."""
-    aes_key = _derive_aes_key(key)
-    aesgcm = AESGCM(aes_key)
-    nonce = os.urandom(12)
-    aad = _build_aad(workspace_id, secret_name)
-    ciphertext = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), aad)
-    blob = base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
-    return f"v1:{blob}"
+    """Read a v1 row during offline rotation using explicitly supplied legacy keys."""
+    if not token.startswith("v1:"):
+        raise SecretDecryptionError("Unsupported legacy secret format")
+    aad = f"{workspace_id}:{secret_name}".encode("utf-8")
+    nonce, ciphertext = _decode_payload(token[3:])
+    for key in legacy_keys:
+        try:
+            return _decrypt(nonce, ciphertext, key, aad)
+        except InvalidTag:
+            continue
+    raise SecretDecryptionError("Legacy secret failed authentication with all supplied keys")
 
 
-def decrypt_secret(
-    token: str,
-    workspace_id: Optional[uuid.UUID] = None,
-    secret_name: Optional[str] = None,
-    key: Optional[str] = None,
-) -> str:
-    """Decrypt a v1 AES-256-GCM secret ciphertext back to plaintext, verifying AAD."""
-    if not token or not token.startswith("v1:"):
-        raise SecretDecryptionError("Unsupported or malformed encrypted secret format")
-    b64_part = token[3:]
-    padded = b64_part + "=" * ((4 - len(b64_part) % 4) % 4)
+def _decrypt_payload(payload: str, key: bytes, aad: bytes) -> str:
+    nonce, ciphertext = _decode_payload(payload)
     try:
-        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
-    except Exception as exc:
-        raise SecretDecryptionError("Invalid base64 secret payload") from exc
-    if len(raw) < 12 + 16:
+        return _decrypt(nonce, ciphertext, key, aad)
+    except InvalidTag:
+        raise SecretDecryptionError("Encrypted secret authentication failed") from None
+
+
+def _decode_payload(payload: str) -> tuple[bytes, bytes]:
+    try:
+        raw = base64.b64decode(payload + "=" * (-len(payload) % 4), altchars=b"-_", validate=True)
+    except (binascii.Error, ValueError):
+        raise SecretDecryptionError("Invalid Base64 secret payload") from None
+
+    canonical = base64.urlsafe_b64encode(raw).decode("ascii")
+    if payload not in (canonical, canonical.rstrip("=")):
+        raise SecretDecryptionError("Invalid Base64 secret payload")
+    if len(raw) < _NONCE_BYTES + _TAG_BYTES:
         raise SecretDecryptionError("Encrypted secret payload is truncated")
-    nonce = raw[:12]
-    ciphertext = raw[12:]
-    aes_key = _derive_aes_key(key)
-    aesgcm = AESGCM(aes_key)
-    aad = _build_aad(workspace_id, secret_name)
+
+    return raw[:_NONCE_BYTES], raw[_NONCE_BYTES:]
+
+
+def _decrypt(nonce: bytes, ciphertext: bytes, key: bytes, aad: bytes) -> str:
+    if len(key) != 32:
+        raise SecretDecryptionError("Invalid AES-256 key length")
     try:
-        plaintext_bytes = aesgcm.decrypt(nonce, ciphertext, aad)
-    except InvalidTag as exc:
-        raise SecretDecryptionError("AES-256-GCM tag or AAD verification failed") from exc
-    return plaintext_bytes.decode("utf-8")
+        return AESGCM(key).decrypt(nonce, ciphertext, aad).decode("utf-8")
+    except UnicodeDecodeError:
+        raise SecretDecryptionError("Encrypted secret could not be decoded") from None

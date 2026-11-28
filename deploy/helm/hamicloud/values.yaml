@@ -4,6 +4,9 @@ global:
 
 api:
   replicaCount: 2
+  encryption:
+    # Existing Secret with a SECRET_ENCRYPTION_KEY entry in global.namespace.
+    existingSecret: hamicloud-api-encryption
   image:
     repository: registry.local:5000/hamicloud/api
     tag: "1.0.0"

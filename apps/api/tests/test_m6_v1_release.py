@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -50,19 +51,44 @@ def test_m6_helm_chart_structure_and_security_posture() -> None:
     for tpl_name in expected_templates:
         tpl_path = templates_dir / tpl_name
         assert tpl_path.exists(), f"Missing Helm template: {tpl_name}"
-        docs = [d for d in yaml.safe_load_all(tpl_path.read_text(encoding="utf-8")) if d is not None]
-        assert len(docs) >= 1
-        for doc in docs:
-            if doc.get("kind") == "Deployment":
-                pod_spec = doc["spec"]["template"]["spec"]
-                assert pod_spec["securityContext"]["runAsNonRoot"] is True
-                assert pod_spec["securityContext"]["seccompProfile"]["type"] == "RuntimeDefault"
-                for container in pod_spec["containers"]:
-                    c_sec = container["securityContext"]
-                    assert c_sec["allowPrivilegeEscalation"] is False
-                    assert c_sec["readOnlyRootFilesystem"] is True
-                    assert c_sec["capabilities"]["drop"] == ["ALL"]
-                    assert "@{{ .Values." in container["image"]
+
+    rendered = subprocess.run(
+        [
+            "helm", "template", "test", str(helm_dir),
+            "--set", "secret.existingSecret=test-runtime-db",
+            "--set", "api.encryption.existingSecret=test-api-encryption",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    deployments = {
+        doc["metadata"]["name"]: doc["spec"]["template"]["spec"]
+        for doc in yaml.safe_load_all(rendered)
+        if doc and doc["kind"] == "Deployment"
+    }
+    assert set(deployments) == {"hamicloud-api", "hamicloud-scheduler", "hamicloud-executor"}
+    for name, pod_spec in deployments.items():
+        assert pod_spec["securityContext"]["runAsNonRoot"] is True
+        assert pod_spec["securityContext"]["seccompProfile"]["type"] == "RuntimeDefault"
+        for container in pod_spec["containers"]:
+            c_sec = container["securityContext"]
+            assert c_sec["allowPrivilegeEscalation"] is False
+            assert c_sec["readOnlyRootFilesystem"] is True
+            assert c_sec["capabilities"]["drop"] == ["ALL"]
+            assert "@" in container["image"]
+            assert sha256_pattern.fullmatch(container["image"].rsplit("@", 1)[1])
+            key_env = [entry for entry in container.get("env", []) if entry["name"] == "SECRET_ENCRYPTION_KEY"]
+            if name == "hamicloud-api" and container["name"] == "api":
+                assert key_env == [{
+                    "name": "SECRET_ENCRYPTION_KEY",
+                    "valueFrom": {"secretKeyRef": {
+                        "name": "test-api-encryption",
+                        "key": "SECRET_ENCRYPTION_KEY",
+                    }},
+                }]
+            else:
+                assert key_env == []
 
 
 def test_m6_release_documents_and_security_closure() -> None:

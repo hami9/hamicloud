@@ -27,10 +27,10 @@ Prior to tagging HamiCloud `v1.0.0`, an end-to-end security review was conducted
 - **Verification:** `apps/api/tests/test_m0_foundations.py` and `apps/api/tests/test_m4_multi_user.py`.
 
 ### 2.2 Secrets Management & Log Redaction
-- **Control:** Workspace secrets are encrypted at rest in PostgreSQL using AES-256-GCM envelope encryption with per-workspace HKDF-SHA256 key derivation (`apps/api/app/core/crypto.py`).
+- **Control:** The v1.0 release encrypted workspace secrets at rest in PostgreSQL with AES-256-GCM, the installation key, and workspace-and-name AAD. Per-workspace HKDF-SHA256 key derivation was introduced later in ciphertext format `v2`. See the [rotation runbook](../runbooks/secret-key-rotation.md) for migration.
 - **Write-Only Surface:** `POST /v1/workspaces/{id}/secrets` and `GET /v1/workspaces/{id}/secrets` return only metadata (`id`, `name`, `version`, `created_by`, `updated_at`); plaintext values are never serialized in API responses.
 - **Log Scrubbing:** `redact_secrets()` replaces secret values with `[REDACTED]` before persisting or returning build and job logs.
-- **Verification:** `apps/api/tests/test_m4_multi_user.py::test_m4_secrets_write_only_and_encryption_and_redaction`.
+- **Verification:** [Workspace encryption and AAD integration test](../../apps/api/tests/test_m4_multi_user_readiness.py) and [key validation and migration tests](../../apps/api/tests/test_secret_encryption.py).
 
 ### 2.3 Kubernetes Pod Security & Container Hardening
 - **Control:** Every workload namespace is labeled with `pod-security.kubernetes.io/enforce: restricted` (`restricted:latest`).

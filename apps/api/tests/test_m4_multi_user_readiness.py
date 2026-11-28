@@ -219,7 +219,7 @@ def test_m4_four_role_rbac_matrix_and_last_owner_protection(client: TestClient, 
 
 def test_m4_aes_256_gcm_secret_encryption_rotation_and_aad_binding(client: TestClient, clean_db):
     """
-    Verify secrets are encrypted at rest with AES-256-GCM (v1:<nonce>:<ciphertext>),
+    Verify secrets are encrypted at rest with AES-256-GCM (v2:<key ID>:<payload>),
     AAD binds ciphertext to workspace_id:secret_name, key_version increments on rotation,
     and neither plaintext nor ciphertext ever leaks in API responses or audit_events.
     """
@@ -254,7 +254,7 @@ def test_m4_aes_256_gcm_secret_encryption_rotation_and_aad_binding(client: TestC
     assert row is not None
     raw_ciphertext, db_ver = row
     assert db_ver == 1
-    assert raw_ciphertext.startswith("v1:")
+    assert raw_ciphertext.startswith("v2:")
     assert plaintext_v1 not in raw_ciphertext
 
     # Verify round-trip decryption with matching workspace_id and name

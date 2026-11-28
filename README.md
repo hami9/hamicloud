@@ -28,17 +28,21 @@ npm install
 npm run build
 ```
 
-Deploy to a production Kubernetes cluster with Helm:
+For a production Helm deployment, create the `hamicloud-system` namespace and provision two Kubernetes Secrets in it. Put `RUNTIME_DATABASE_URL` in `hamicloud-runtime-db` and `SECRET_ENCRYPTION_KEY` in `hamicloud-api-encryption`. Generate the API key from 32 random bytes and encode it as URL-safe Base64. Store it in your secret manager and use the same key across all API replicas. For an existing database, follow the [secret key rotation runbook](docs/runbooks/secret-key-rotation.md) before changing the configured key.
 
 ```powershell
 helm upgrade --install hamicloud ./deploy/helm/hamicloud `
   --namespace hamicloud-system `
-  --create-namespace
+  --set secret.existingSecret=hamicloud-runtime-db
 ```
 
 ## Usage
 
-Start the FastAPI control plane on port `8000`:
+For a fresh local database, generate a key and save it as `SECRET_ENCRYPTION_KEY` in your local `.env` or secret manager. Reuse it on every restart. From the repository root, load the saved key into the environment or let the API read `.env`, then start the FastAPI control plane on port `8000`.
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
 
 ```powershell
 .\.venv\Scripts\uvicorn app.main:app --app-dir apps/api --host 0.0.0.0 --port 8000
@@ -87,7 +91,7 @@ curl -X POST http://localhost:8000/v1/jobs/$JOB_ID/run \
   -H "Idempotency-Key: job-run-2026-001"
 ```
 
-Run the end-to-end v1.0 release verification suite:
+Run the end-to-end v1.0 release verification suite with Go and Helm on your `PATH`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\demos\m6_v1_release_verification.ps1
@@ -107,7 +111,7 @@ HamiKnowledge running on HamiCloud (`http://localhost:8001/`) demonstrating mult
 
 ## Architecture
 
-- **Control Plane (`apps/api`):** Python 3.12, FastAPI, SQLAlchemy 2.0 (asyncpg), OIDC/Keycloak RBAC (`admin`, `developer`, `viewer`), AES-256-GCM envelope-encrypted secrets, transactional outbox, and Prometheus `/metrics`.
+- **Control Plane (`apps/api`):** Python 3.12, FastAPI, SQLAlchemy 2.0 (asyncpg), OIDC/Keycloak RBAC (`admin`, `developer`, `viewer`), AES-256-GCM workspace secrets with HKDF-SHA256 keys, transactional outbox, and Prometheus `/metrics`.
 - **Runtime Engine (`runtime`):** Go 1.23 scheduler, NATS JetStream consumer, Redis lease fencing (`SET NX PX` + monotonic fencing tokens), Kubernetes reconciler (`client-go`), Rootless BuildKit builder, and S3/MinIO log archiver.
 - **Operator Console (`apps/web`):** React 19 and Vite dashboard for workspaces, services, canary rollouts, one-click rollbacks, batch jobs, write-only secrets, audit trails, and quota telemetry.
 - **Helm Chart (`deploy/helm/hamicloud`):** Production Kubernetes manifests enforcing `PodSecurity: restricted:latest`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, `capabilities.drop: ["ALL"]`, and default-deny `NetworkPolicy`.

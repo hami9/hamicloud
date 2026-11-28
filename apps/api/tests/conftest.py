@@ -1,3 +1,4 @@
+import base64
 import os
 import sys
 import psycopg2
@@ -15,6 +16,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", 
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["DATABASE_URL_SYNC"] = TEST_DATABASE_URL_SYNC
 os.environ["ENVIRONMENT"] = "development"
+os.environ["SECRET_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
 os.environ["OUTBOX_DISPATCHER_ENABLED"] = "false"
 os.environ["ARTIFACTS_DIR"] = os.path.join(REPO_ROOT, "var", "artifacts")
 

@@ -91,7 +91,7 @@ curl -X POST http://localhost:8000/v1/jobs/$JOB_ID/run \
   -H "Idempotency-Key: job-run-2026-001"
 ```
 
-Run the end-to-end v1.0 release verification suite:
+Run the end-to-end v1.0 release verification suite with Go and Helm on your `PATH`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\demos\m6_v1_release_verification.ps1

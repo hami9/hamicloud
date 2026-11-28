@@ -42,6 +42,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: hamicloud-config
+          env:
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "api.encryption.existingSecret is required" .Values.api.encryption.existingSecret | quote }}
+                  key: SECRET_ENCRYPTION_KEY
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

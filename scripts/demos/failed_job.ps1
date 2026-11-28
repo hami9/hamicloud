@@ -46,7 +46,7 @@ try {
 } catch {
     Write-Host "Starting API server on port $Port..."
     $pythonExe = Join-Path $RootDir ".venv/Scripts/python.exe"
-    $apiProcess = Start-Process -FilePath $pythonExe -ArgumentList "-m", "uvicorn", "app.main:app", "--port", "$Port", "--host", "127.0.0.1" -WorkingDirectory (Join-Path $RootDir "apps/api") -PassThru
+    $apiProcess = Start-Process -FilePath $pythonExe -ArgumentList "-m", "uvicorn", "app.main:app", "--app-dir", "apps/api", "--port", "$Port", "--host", "127.0.0.1" -WorkingDirectory $RootDir -PassThru
     $startedApi = $true
     
     $ready = $false

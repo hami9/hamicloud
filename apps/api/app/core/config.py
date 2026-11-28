@@ -1,10 +1,9 @@
 import os
 from typing import List, Optional
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
-DEFAULT_SECRET_ENCRYPTION_KEY = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
+from app.core.secret_keys import decode_secret_key, validate_active_key
 
 
 class Settings(BaseSettings):
@@ -50,9 +49,7 @@ class Settings(BaseSettings):
     )
 
     # Secret Encryption (32-byte url-safe base64 key for AES-GCM)
-    SECRET_ENCRYPTION_KEY: str = Field(
-        default=DEFAULT_SECRET_ENCRYPTION_KEY
-    )
+    SECRET_ENCRYPTION_KEY: SecretStr | None = None
 
     # Admission Defaults
     DEFAULT_JOB_TIMEOUT_SECONDS: int = 600
@@ -116,7 +113,8 @@ class Settings(BaseSettings):
         return ""
 
     def validate_runtime_environment(self) -> None:
-        """Validate production security requirements. Refuses to start if unconfigured."""
+        """Refuse to start if required security settings are unconfigured."""
+        self.active_secret_key()
         if self.ENVIRONMENT != "development":
             if not self.OIDC_AUDIENCE:
                 raise RuntimeError(
@@ -126,10 +124,17 @@ class Settings(BaseSettings):
                 raise RuntimeError(
                     "ARTIFACTS_DIR is required when ENVIRONMENT is not development"
                 )
-            if self.SECRET_ENCRYPTION_KEY == DEFAULT_SECRET_ENCRYPTION_KEY:
-                raise RuntimeError(
-                    "SECRET_ENCRYPTION_KEY must be changed from the default when ENVIRONMENT is not development"
-                )
+
+    def active_secret_key(self) -> bytes:
+        value = self.SECRET_ENCRYPTION_KEY
+        if value is None or not value.get_secret_value():
+            raise RuntimeError("SECRET_ENCRYPTION_KEY is required")
+        try:
+            key = decode_secret_key(value.get_secret_value())
+            validate_active_key(key)
+        except ValueError as exc:
+            raise RuntimeError(f"SECRET_ENCRYPTION_KEY {exc}") from None
+        return key
 
 
 settings = Settings()

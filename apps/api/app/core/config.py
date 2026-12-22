@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     PROJECT_NAME: str = "HamiCloud Control API"
-    VERSION: str = "0.1.0"
+    VERSION: str = "1.0.2"
     API_V1_PREFIX: str = "/v1"
     # Environment mode: development | staging | production (fails closed to production when unset)
     ENVIRONMENT: str = Field(default="production")

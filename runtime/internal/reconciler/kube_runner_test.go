@@ -470,3 +470,127 @@ func TestKubeWorkloadRunner_WorkloadSecurity_RunAsNonRootConfigurable(t *testing
 		assert.True(t, *csc.RunAsNonRoot)
 	})
 }
+
+func TestKubeWorkloadRunner_DeployResolvesSecretEnv(t *testing.T) {
+	ctx := context.Background()
+	fakeClient := fake.NewSimpleClientset()
+	ns := "test-ns"
+
+	runner := NewKubeWorkloadRunner(fakeClient, ns, "")
+	runner.SetSecretResolver(NewEnvSecretResolver(
+		fakeSecretLookup{values: map[string]string{
+			testSecretWorkspace + "/API_TOKEN": testSecretToken,
+		}},
+		testSecretKey,
+	))
+
+	workload := &store.ClaimedWorkload{
+		WorkspaceID:               testSecretWorkspace,
+		WorkspaceSlug:             "my-team",
+		ApplicationID:             "app-456",
+		ApplicationSlug:           "web-frontend",
+		ReleaseID:                 "rel-789",
+		ReleaseNumber:             1,
+		ImageDigest:               "registry.example.com/team/web:v1.0.0",
+		Port:                      8080,
+		HealthPath:                "/healthz",
+		EnvVars:                   map[string]string{"TOKEN": "secret://API_TOKEN", "MODE": "plain"},
+		TargetGeneration:          1,
+		DeterministicResourceName: "hc-svc-web-frontend-1",
+	}
+
+	_, err := runner.Deploy(ctx, workload)
+	require.NoError(t, err)
+
+	deploy, err := fakeClient.AppsV1().Deployments(ns).Get(ctx, "hc-svc-web-frontend-1", metav1.GetOptions{})
+	require.NoError(t, err)
+	env := map[string]string{}
+	for _, entry := range deploy.Spec.Template.Spec.Containers[0].Env {
+		env[entry.Name] = entry.Value
+	}
+	assert.Equal(t, map[string]string{"MODE": "plain", "TOKEN": testSecretPlaintext}, env)
+}
+
+func TestKubeWorkloadRunner_DeployMissingSecretFails(t *testing.T) {
+	ctx := context.Background()
+	fakeClient := fake.NewSimpleClientset()
+	ns := "test-ns"
+
+	runner := NewKubeWorkloadRunner(fakeClient, ns, "")
+	runner.SetSecretResolver(NewEnvSecretResolver(
+		fakeSecretLookup{values: map[string]string{}},
+		testSecretKey,
+	))
+
+	workload := &store.ClaimedWorkload{
+		WorkspaceID:               testSecretWorkspace,
+		WorkspaceSlug:             "my-team",
+		ApplicationID:             "app-456",
+		ApplicationSlug:           "web-frontend",
+		ReleaseID:                 "rel-789",
+		ReleaseNumber:             1,
+		ImageDigest:               "registry.example.com/team/web:v1.0.0",
+		Port:                      8080,
+		HealthPath:                "/healthz",
+		EnvVars:                   map[string]string{"TOKEN": "secret://API_TOKEN"},
+		TargetGeneration:          1,
+		DeterministicResourceName: "hc-svc-web-frontend-1",
+	}
+
+	_, err := runner.Deploy(ctx, workload)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "API_TOKEN")
+	assert.NotContains(t, err.Error(), testSecretPlaintext)
+
+	// Nothing was created: the literal reference never reaches a pod.
+	_, getErr := fakeClient.AppsV1().Deployments(ns).Get(ctx, "hc-svc-web-frontend-1", metav1.GetOptions{})
+	assert.Error(t, getErr)
+}
+
+func TestKubeWorkloadRunner_DeployPlainEnvWithoutResolver(t *testing.T) {
+	ctx := context.Background()
+	fakeClient := fake.NewSimpleClientset()
+	ns := "test-ns"
+
+	runner := NewKubeWorkloadRunner(fakeClient, ns, "")
+	workload := &store.ClaimedWorkload{
+		WorkspaceID:               "ws-123",
+		WorkspaceSlug:             "my-team",
+		ApplicationID:             "app-456",
+		ApplicationSlug:           "web-frontend",
+		ReleaseID:                 "rel-789",
+		ReleaseNumber:             1,
+		ImageDigest:               "registry.example.com/team/web:v1.0.0",
+		Port:                      8080,
+		HealthPath:                "/healthz",
+		EnvVars:                   map[string]string{"MODE": "plain"},
+		TargetGeneration:          1,
+		DeterministicResourceName: "hc-svc-web-frontend-1",
+	}
+
+	_, err := runner.Deploy(ctx, workload)
+	require.NoError(t, err)
+
+	deploy, err := fakeClient.AppsV1().Deployments(ns).Get(ctx, "hc-svc-web-frontend-1", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Len(t, deploy.Spec.Template.Spec.Containers[0].Env, 1)
+	assert.Equal(t, "MODE", deploy.Spec.Template.Spec.Containers[0].Env[0].Name)
+	assert.Equal(t, "plain", deploy.Spec.Template.Spec.Containers[0].Env[0].Value)
+}
+
+func TestHTTPProbeRunner_DeployMissingSecretFails(t *testing.T) {
+	runner, err := NewHTTPProbeRunner("development", "127.0.0.1")
+	require.NoError(t, err)
+	runner.SetSecretResolver(NewEnvSecretResolver(
+		fakeSecretLookup{values: map[string]string{}},
+		testSecretKey,
+	))
+
+	_, err = runner.Deploy(context.Background(), &store.ClaimedWorkload{
+		WorkspaceID:               testSecretWorkspace,
+		EnvVars:                   map[string]string{"TOKEN": "secret://API_TOKEN"},
+		DeterministicResourceName: "hc-svc-web-frontend-1",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "API_TOKEN")
+}

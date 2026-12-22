@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from app.core.audit import record_audit_event
 from app.core.quotas import enforce_workspace_quota
 from app.core.rate_limit import check_workspace_rate_limit
+from app.core.secret_refs import env_vars_from_config, validate_secret_references
 from app.models.quota import QuotaResourceClass
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -189,6 +190,8 @@ async def deploy_release(
     if cached_response:
         return cached_response
 
+    await validate_secret_references(db, workspace_id, payload.env_vars)
+
     await check_workspace_rate_limit(request, workspace_id, "apps.deploy")
     await enforce_workspace_quota(
         db, workspace_id, QuotaResourceClass.DEPLOYED_SERVICE, application_id=app.id, reserve=True
@@ -338,6 +341,10 @@ async def rollback_release(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Target release not found for this application",
         )
+
+    await validate_secret_references(
+        db, workspace_id, env_vars_from_config(target_rel.config_json)
+    )
 
     await check_workspace_rate_limit(request, workspace_id, "apps.rollback")
     await enforce_workspace_quota(
@@ -736,6 +743,10 @@ async def trigger_build(
         config_json["port"] = payload.port
     if payload.health_path is not None:
         config_json["health_path"] = payload.health_path
+
+    await validate_secret_references(
+        db, app.workspace_id, env_vars_from_config(config_json)
+    )
 
     release = Release(
         id=uuid.uuid4(),

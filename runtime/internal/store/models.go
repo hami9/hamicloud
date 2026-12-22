@@ -54,6 +54,7 @@ type ClaimedWorkload struct {
 	ImageDigest               string
 	Port                      int
 	HealthPath                string
+	EnvVars                   map[string]string
 	TargetGeneration          int
 	DeterministicResourceName string
 	LeaseEpoch                int

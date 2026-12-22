@@ -24,7 +24,7 @@ func main() {
 	}))
 	slog.SetDefault(logger)
 
-	logger.Info("Starting HamiCloud Scheduler process", "version", "1.0.3")
+	logger.Info("Starting HamiCloud Scheduler process", "version", "1.0.4")
 
 	cfg, err := config.LoadFromEnv()
 	if err != nil {

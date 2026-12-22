@@ -25,6 +25,14 @@ type WorkloadRunner interface {
 type HTTPProbeRunner struct {
 	BaseHost   string
 	HTTPClient *http.Client
+	secrets    *EnvSecretResolver
+}
+
+// SetSecretResolver enables secret://NAME env references for app releases.
+// This runner starts no process, but Deploy still resolves references so a
+// missing secret or bad key fails the same way as in Kubernetes.
+func (h *HTTPProbeRunner) SetSecretResolver(resolver *EnvSecretResolver) {
+	h.secrets = resolver
 }
 
 func NewHTTPProbeRunner(env string, baseHost string) (*HTTPProbeRunner, error) {
@@ -43,6 +51,9 @@ func NewHTTPProbeRunner(env string, baseHost string) (*HTTPProbeRunner, error) {
 }
 
 func (h *HTTPProbeRunner) Deploy(ctx context.Context, workload *store.ClaimedWorkload) (string, error) {
+	if _, err := h.secrets.ResolveEnv(ctx, workload.WorkspaceID, workload.EnvVars); err != nil {
+		return "", fmt.Errorf("resolve app secrets: %w", err)
+	}
 	// Resource UID matches deterministic name
 	return workload.DeterministicResourceName, nil
 }

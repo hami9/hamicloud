@@ -285,6 +285,12 @@ type KubeWorkloadRunner struct {
 	client        kubernetes.Interface
 	namespace     string
 	ingressDomain string
+	secrets       *EnvSecretResolver
+}
+
+// SetSecretResolver enables secret://NAME env references for app releases.
+func (k *KubeWorkloadRunner) SetSecretResolver(resolver *EnvSecretResolver) {
+	k.secrets = resolver
 }
 
 func NewKubeWorkloadRunner(client kubernetes.Interface, namespace string, ingressDomain string) *KubeWorkloadRunner {
@@ -299,6 +305,14 @@ func NewKubeWorkloadRunner(client kubernetes.Interface, namespace string, ingres
 }
 
 func (k *KubeWorkloadRunner) Deploy(ctx context.Context, workload *store.ClaimedWorkload) (string, error) {
+	// Resolve secret://NAME references before creating anything, so a
+	// missing secret or bad key fails the deploy naming the secret and
+	// the literal reference never reaches a pod.
+	resolvedEnv, err := k.secrets.ResolveEnv(ctx, workload.WorkspaceID, workload.EnvVars)
+	if err != nil {
+		return "", fmt.Errorf("resolve app secrets: %w", err)
+	}
+
 	if err := EnsureWorkspaceIsolation(ctx, k.client, k.namespace, workload.WorkspaceID, workload.WorkspaceSlug); err != nil {
 		return "", fmt.Errorf("ensure workspace isolation: %w", err)
 	}
@@ -323,9 +337,16 @@ func (k *KubeWorkloadRunner) Deploy(ctx context.Context, workload *store.Claimed
 		"hamicloud.io/generation":     strconv.Itoa(workload.TargetGeneration),
 	}
 
+	var envVars []corev1.EnvVar
+	for name, value := range resolvedEnv {
+		envVars = append(envVars, corev1.EnvVar{Name: name, Value: value})
+	}
+	sort.Slice(envVars, func(i, j int) bool { return envVars[i].Name < envVars[j].Name })
+
 	container := corev1.Container{
 		Name:            appSlug,
 		Image:           workload.ImageDigest,
+		Env:             envVars,
 		SecurityContext: hardenedContainerSecurityContext(),
 		Ports: []corev1.ContainerPort{{
 			Name:          "http",

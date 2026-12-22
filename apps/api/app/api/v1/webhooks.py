@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db_errors import unexpected_integrity_error, violated_constraint
 from app.core.events import OutboxTopic, create_outbox_event
+from app.core.secret_refs import env_vars_from_config, validate_secret_references
 from app.db.session import get_db
 from app.models.application import Application
 from app.models.release import Release, ReleaseStatus
@@ -215,6 +216,9 @@ async def handle_github_webhook(
         )
         latest_rel = (await db.execute(latest_rel_stmt)).scalar_one_or_none()
         config_json = latest_rel.config_json if latest_rel else {"port": 8080, "health_path": "/healthz"}
+        await validate_secret_references(
+            db, app.workspace_id, env_vars_from_config(config_json)
+        )
 
         release = Release(
             id=uuid.uuid4(),

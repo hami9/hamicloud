@@ -91,6 +91,27 @@ curl -X POST http://localhost:8000/v1/jobs/$JOB_ID/run \
   -H "Idempotency-Key: job-run-2026-001"
 ```
 
+Use a workspace secret in a job without putting its value in the request.
+First save the secret in the workspace, then set a job env var to
+`secret://NAME`:
+
+```json
+{
+  "name": "nightly-sync",
+  "image_digest": "docker.io/library/python:3.12-alpine",
+  "command_args": ["python", "sync.py"],
+  "env_vars": {
+    "API_TOKEN": "secret://API_TOKEN",
+    "MODE": "plain-value"
+  }
+}
+```
+
+Only the reference is stored. The executor decrypts the secret when the job
+starts and passes the value to the job as `API_TOKEN`. If the secret does
+not exist, the submit is rejected. Plain env values work as before. This
+covers jobs only; app releases do not resolve secret references yet.
+
 Run the end-to-end v1.0 release verification suite with Go and Helm on your `PATH`.
 
 ```powershell

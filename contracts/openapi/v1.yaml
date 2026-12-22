@@ -31,7 +31,7 @@ paths:
                 $ref: '#/components/schemas/HealthResponse'
               example:
                 status: "ok"
-                version: "1.0.2"
+                version: "1.0.3"
                 timestamp: "2026-09-19T12:00:00Z"
         '405':
           $ref: '#/components/responses/405MethodNotAllowed'
@@ -1951,14 +1951,14 @@ components:
           example: "ok"
         version:
           type: string
-          example: "1.0.2"
+          example: "1.0.3"
         timestamp:
           type: string
           format: date-time
           example: "2026-09-19T12:00:00Z"
       example:
         status: "ok"
-        version: "1.0.2"
+        version: "1.0.3"
         timestamp: "2026-09-19T12:00:00Z"
 
     ReadinessResponse:

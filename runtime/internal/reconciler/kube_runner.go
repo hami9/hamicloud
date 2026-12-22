@@ -642,6 +642,12 @@ type KubeJobTaskRunner struct {
 	namespace    string
 	artifactsDir string
 	pollInterval time.Duration
+	secrets      *EnvSecretResolver
+}
+
+// SetSecretResolver enables secret://NAME env references for Kubernetes jobs.
+func (r *KubeJobTaskRunner) SetSecretResolver(resolver *EnvSecretResolver) {
+	r.secrets = resolver
 }
 
 func NewKubeJobTaskRunner(client kubernetes.Interface, namespace string, artifactsDir string) (*KubeJobTaskRunner, error) {
@@ -667,6 +673,11 @@ func NewKubeJobTaskRunner(client kubernetes.Interface, namespace string, artifac
 }
 
 func (r *KubeJobTaskRunner) RunJob(ctx context.Context, workload *store.ClaimedJobWorkload) (int, string, error) {
+	resolvedEnv, err := r.secrets.ResolveEnv(ctx, workload.WorkspaceID, workload.EnvVars)
+	if err != nil {
+		return 1, fmt.Sprintf("failed to resolve job secrets: %v", err), err
+	}
+
 	if err := EnsureWorkspaceIsolation(ctx, r.client, r.namespace, workload.WorkspaceID, workload.WorkspaceSlug); err != nil {
 		return 1, fmt.Sprintf("failed to ensure workspace isolation: %v", err), err
 	}
@@ -692,7 +703,7 @@ func (r *KubeJobTaskRunner) RunJob(ctx context.Context, workload *store.ClaimedJ
 	}
 
 	var envVars []corev1.EnvVar
-	for k, v := range workload.EnvVars {
+	for k, v := range resolvedEnv {
 		envVars = append(envVars, corev1.EnvVar{Name: k, Value: v})
 	}
 	sort.Slice(envVars, func(i, j int) bool { return envVars[i].Name < envVars[j].Name })
@@ -731,7 +742,7 @@ func (r *KubeJobTaskRunner) RunJob(ctx context.Context, workload *store.ClaimedJ
 		},
 	}
 
-	_, err := r.client.BatchV1().Jobs(r.namespace).Create(ctx, job, metav1.CreateOptions{})
+	_, err = r.client.BatchV1().Jobs(r.namespace).Create(ctx, job, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		bg := metav1.DeletePropagationBackground
 		_ = r.client.BatchV1().Jobs(r.namespace).Delete(ctx, jobName, metav1.DeleteOptions{PropagationPolicy: &bg})

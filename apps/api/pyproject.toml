@@ -1,6 +1,6 @@
 [project]
 name = "hamicloud-api"
-version = "1.0.2"
+version = "1.0.3"
 description = "Control plane API for HamiCloud single-tenant cloud runtime"
 readme = "README.md"
 requires-python = ">=3.12"

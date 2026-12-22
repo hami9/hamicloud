@@ -49,6 +49,11 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secret.existingSecret | default "hamicloud-secret" | quote }}
                   key: RUNTIME_DATABASE_URL
+            - name: SECRET_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "api.encryption.existingSecret is required" .Values.api.encryption.existingSecret | quote }}
+                  key: SECRET_ENCRYPTION_KEY
             - name: HEALTH_ADDR
               value: ":8081"
             - name: SHUTDOWN_TIMEOUT

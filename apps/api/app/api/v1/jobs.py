@@ -13,6 +13,7 @@ from app.core.audit import record_audit_event
 from app.core.auth import Caller, authorize_workspace_access, get_caller
 from app.core.quotas import enforce_workspace_quota
 from app.core.rate_limit import check_workspace_rate_limit
+from app.core.secret_refs import SecretReferenceError, parse_secret_references
 from app.models.quota import QuotaResourceClass
 from app.core.config import settings
 from app.core.events import OutboxTopic, create_outbox_event
@@ -33,12 +34,46 @@ from app.core.state_machine import (
 from app.db.session import get_db
 from app.models.dead_letter import DeadLetterRecord
 from app.models.job import Job, JobAttempt, JobState
+from app.models.secret import SecretReference
 from app.models.workspace import WorkspaceRole
 from app.schemas.common import AcceptedOperationResponse
 from app.schemas.dead_letter import DeadLetterRecordItem, DeadLetterRecordListResponse
 from app.schemas.job import JobAttemptItem, JobDetailsResponse, JobListResponse, SubmitJobRequest
 
 router = APIRouter(tags=["Jobs"])
+
+async def _validate_secret_references(
+    db: AsyncSession, workspace_id: uuid.UUID, env_vars: dict[str, str]
+) -> None:
+    """Reject malformed or missing secret:// references before a job is created.
+
+    Only the reference is stored in env_vars; the secret value is decrypted
+    by the runtime at job start and never appears here or in audit details.
+    """
+    try:
+        references = parse_secret_references(env_vars or {})
+    except SecretReferenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    if not references:
+        return
+    names = sorted(set(references.values()))
+    stmt = select(SecretReference.name).where(
+        SecretReference.workspace_id == workspace_id,
+        SecretReference.name.in_(names),
+    )
+    existing = set((await db.execute(stmt)).scalars().all())
+    for env_name in sorted(references):
+        secret_name = references[env_name]
+        if secret_name not in existing:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Secret '{secret_name}' referenced by env var '{env_name}' "
+                    "does not exist in this workspace"
+                ),
+            )
 
 
 @router.post(
@@ -71,6 +106,8 @@ async def submit_job(
     )
     if cached_response:
         return cached_response
+
+    await _validate_secret_references(db, workspace_id, payload.env_vars)
 
     await check_workspace_rate_limit(request, workspace_id, "jobs.submit")
     await enforce_workspace_quota(
@@ -363,6 +400,8 @@ async def rerun_job(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot rerun job while active in state '{original_job.state.value}'",
         )
+
+    await _validate_secret_references(db, workspace_id, original_job.env_vars or {})
 
     await check_workspace_rate_limit(request, workspace_id, "jobs.rerun")
     await enforce_workspace_quota(

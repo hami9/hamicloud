@@ -24,7 +24,7 @@ func main() {
 	}))
 	slog.SetDefault(logger)
 
-	logger.Info("Starting HamiCloud Execution Worker process", "version", "1.0.2")
+	logger.Info("Starting HamiCloud Execution Worker process", "version", "1.0.3")
 
 	cfg, err := config.LoadFromEnv()
 	if err != nil {
@@ -69,6 +69,14 @@ func main() {
 			logger.Error("Failed to initialize job runner", "error", err)
 			os.Exit(1)
 		}
+	}
+
+	// Job env vars may reference workspace secrets (secret://NAME). The
+	// executor decrypts them at job start with the same key as the API.
+	if setter, ok := jobRunner.(interface {
+		SetSecretResolver(*reconciler.EnvSecretResolver)
+	}); ok {
+		setter.SetSecretResolver(reconciler.NewEnvSecretResolverFromEnv(pgStore))
 	}
 
 	rec := reconciler.NewServiceReconciler(pgStore, runner, logger)

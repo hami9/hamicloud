@@ -20,8 +20,8 @@ def test_m6_helm_chart_structure_and_security_posture() -> None:
     chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
     assert chart["apiVersion"] == "v2"
     assert chart["name"] == "hamicloud"
-    assert chart["version"] == "1.0.2"
-    assert str(chart["appVersion"]) == "1.0.2"
+    assert chart["version"] == "1.0.3"
+    assert str(chart["appVersion"]) == "1.0.3"
 
     values = yaml.safe_load(values_path.read_text(encoding="utf-8"))
     sha256_pattern = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -79,7 +79,12 @@ def test_m6_helm_chart_structure_and_security_posture() -> None:
             assert "@" in container["image"]
             assert sha256_pattern.fullmatch(container["image"].rsplit("@", 1)[1])
             key_env = [entry for entry in container.get("env", []) if entry["name"] == "SECRET_ENCRYPTION_KEY"]
-            if name == "hamicloud-api" and container["name"] == "api":
+            # Only the API (encrypts) and executor (decrypts at job start)
+            # get the key; the scheduler never sees it.
+            if (name, container["name"]) in {
+                ("hamicloud-api", "api"),
+                ("hamicloud-executor", "executor"),
+            }:
                 assert key_env == [{
                     "name": "SECRET_ENCRYPTION_KEY",
                     "valueFrom": {"secretKeyRef": {

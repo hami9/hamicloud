@@ -30,6 +30,12 @@ type JobTaskRunner interface {
 // It is NOT a security boundary, provides no container isolation, and MUST NEVER be used outside ENVIRONMENT=development.
 type LocalProcessJobRunner struct {
 	artifactsDir string
+	secrets      *EnvSecretResolver
+}
+
+// SetSecretResolver enables secret://NAME env references for local jobs.
+func (r *LocalProcessJobRunner) SetSecretResolver(resolver *EnvSecretResolver) {
+	r.secrets = resolver
 }
 
 func NewLocalProcessJobRunner(env string, artifactsDir string) (*LocalProcessJobRunner, error) {
@@ -54,12 +60,17 @@ func (r *LocalProcessJobRunner) RunJob(ctx context.Context, workload *store.Clai
 		return 1, "empty command_args: local process runner requires an executable command", errors.New("empty command_args")
 	}
 
+	resolvedEnv, err := r.secrets.ResolveEnv(ctx, workload.WorkspaceID, workload.EnvVars)
+	if err != nil {
+		return 1, fmt.Sprintf("failed to resolve job secrets: %v", err), err
+	}
+
 	cmd := exec.CommandContext(ctx, workload.CommandArgs[0], workload.CommandArgs[1:]...)
 
 	// The job process gets an empty environment plus only the job's declared env_vars.
 	// Never pass the executor host environment (e.g. RUNTIME_DATABASE_URL).
-	env := make([]string, 0, len(workload.EnvVars))
-	for k, v := range workload.EnvVars {
+	env := make([]string, 0, len(resolvedEnv))
+	for k, v := range resolvedEnv {
 		env = append(env, fmt.Sprintf("%s=%s", k, v))
 	}
 	cmd.Env = env
@@ -68,7 +79,7 @@ func (r *LocalProcessJobRunner) RunJob(ctx context.Context, workload *store.Clai
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
+	err = cmd.Run()
 
 	// Persist artifact output on disk
 	if workload.WorkspaceID != "" && workload.JobID != "" {

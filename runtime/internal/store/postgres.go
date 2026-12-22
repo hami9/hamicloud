@@ -97,6 +97,26 @@ func (s *PostgresStore) Close() {
 	}
 }
 
+// ErrSecretNotFound is returned when a workspace has no secret with that name.
+var ErrSecretNotFound = errors.New("secret not found")
+
+// GetWorkspaceSecretEncryptedValue loads the encrypted value of one
+// workspace secret. The caller decrypts it; the value is never logged here.
+func (s *PostgresStore) GetWorkspaceSecretEncryptedValue(ctx context.Context, workspaceID, name string) (string, error) {
+	var encrypted string
+	err := s.pool.QueryRow(ctx, `
+		SELECT encrypted_value FROM secret_references
+		WHERE workspace_id = $1 AND name = $2
+	`, workspaceID, name).Scan(&encrypted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrSecretNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("load workspace secret: %w", err)
+	}
+	return encrypted, nil
+}
+
 // Ping verifies connectivity to the PostgreSQL database cluster.
 func (s *PostgresStore) Ping(ctx context.Context) error {
 	if s.pool == nil {

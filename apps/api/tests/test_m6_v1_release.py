@@ -20,8 +20,8 @@ def test_m6_helm_chart_structure_and_security_posture() -> None:
     chart = yaml.safe_load(chart_path.read_text(encoding="utf-8"))
     assert chart["apiVersion"] == "v2"
     assert chart["name"] == "hamicloud"
-    assert chart["version"] == "1.0.3"
-    assert str(chart["appVersion"]) == "1.0.3"
+    assert chart["version"] == "1.0.4"
+    assert str(chart["appVersion"]) == "1.0.4"
 
     values = yaml.safe_load(values_path.read_text(encoding="utf-8"))
     sha256_pattern = re.compile(r"^sha256:[0-9a-f]{64}$")

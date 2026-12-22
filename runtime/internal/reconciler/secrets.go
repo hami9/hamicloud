@@ -18,7 +18,7 @@ import (
 	"github.com/hami9/hamicloud/runtime/internal/store"
 )
 
-// Job env vars may reference a workspace secret with a value of exactly
+// Workload env vars may reference a workspace secret with a value of exactly
 // "secret://NAME". The reference is what is stored in the database; the
 // value is decrypted here, at workload start, and never logged. This is
 // the Go side of the v2 scheme in apps/api/app/core/crypto.py.
@@ -50,8 +50,8 @@ type EnvSecretResolver struct {
 }
 
 // NewEnvSecretResolver builds a resolver from the encoded master key. A
-// missing or invalid key is remembered and reported only if a job actually
-// references a secret, so plain jobs keep working without the key.
+// missing or invalid key is remembered and reported only if a workload
+// actually references a secret, so plain env keeps working without the key.
 func NewEnvSecretResolver(lookup SecretLookup, encodedKey string) *EnvSecretResolver {
 	key, err := decodeSecretKey(encodedKey)
 	return &EnvSecretResolver{lookup: lookup, masterKey: key, keyErr: err}

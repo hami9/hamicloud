@@ -91,9 +91,9 @@ curl -X POST http://localhost:8000/v1/jobs/$JOB_ID/run \
   -H "Idempotency-Key: job-run-2026-001"
 ```
 
-Use a workspace secret in a job without putting its value in the request.
-First save the secret in the workspace, then set a job env var to
-`secret://NAME`:
+Use a workspace secret in a job or an app release without putting its
+value in the request. First save the secret in the workspace, then set an
+env var to `secret://NAME`. For a job:
 
 ```json
 {
@@ -107,10 +107,23 @@ First save the secret in the workspace, then set a job env var to
 }
 ```
 
-Only the reference is stored. The executor decrypts the secret when the job
-starts and passes the value to the job as `API_TOKEN`. If the secret does
-not exist, the submit is rejected. Plain env values work as before. This
-covers jobs only; app releases do not resolve secret references yet.
+App releases work the same way. Put the reference in the deploy request:
+
+```json
+{
+  "image_digest": "registry.example.com/web@sha256:...",
+  "port": 8080,
+  "env_vars": {
+    "API_TOKEN": "secret://API_TOKEN",
+    "MODE": "plain-value"
+  }
+}
+```
+
+Only the reference is stored. The executor decrypts the secret when the
+workload starts and passes the value as `API_TOKEN`. If the secret does
+not exist, the submit or deploy is rejected. Plain env values work as
+before.
 
 Run the end-to-end v1.0 release verification suite with Go and Helm on your `PATH`.
 

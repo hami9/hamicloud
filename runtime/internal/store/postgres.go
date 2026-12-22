@@ -271,8 +271,9 @@ func (s *PostgresStore) CreateServiceReleaseIntent(ctx context.Context, rel Unad
 }
 
 type releaseConfigPayload struct {
-	Port       *int   `json:"port"`
-	HealthPath string `json:"health_path"`
+	Port       *int              `json:"port"`
+	HealthPath string            `json:"health_path"`
+	EnvVars    map[string]string `json:"env_vars"`
 }
 
 // ClaimNextServiceRelease atomically claims the next pending service release intent using FOR UPDATE SKIP LOCKED.
@@ -363,6 +364,7 @@ func (s *PostgresStore) ClaimNextServiceRelease(ctx context.Context, workerID st
 			if cfg.HealthPath != "" {
 				healthPath = cfg.HealthPath
 			}
+			workload.EnvVars = cfg.EnvVars
 		}
 	}
 	workload.Port = port

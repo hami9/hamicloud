@@ -16,7 +16,7 @@ Install Python control-plane dependencies, run database migrations, and build th
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip install -e "apps/api[dev]"
-alembic -c apps/api/alembic.ini upgrade head
+alembic -c migrations/alembic.ini upgrade head
 cd runtime && go build ./...
 ```
 

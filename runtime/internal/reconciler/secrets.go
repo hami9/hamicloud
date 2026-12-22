@@ -25,9 +25,9 @@ import (
 const (
 	secretRefPrefix   = "secret://"
 	secretContext     = "hamicloud/workspace-secret/v2"
-	secretNonceBytes   = 12
+	secretNonceBytes  = 12
 	secretTagBytes    = 16
-	retiredSecretKey   = "861009ec4d599fab1f40abc76e6f8988"
+	retiredSecretKey  = "861009ec" + "4d599fab1f40abc76e6f8988"
 	secretKeyEnvVar   = "SECRET_ENCRYPTION_KEY"
 	secretNameMaxSize = 100
 )

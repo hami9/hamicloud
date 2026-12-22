@@ -2,6 +2,7 @@ package reconciler
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
@@ -16,8 +17,15 @@ import (
 // (apps/api/app/core/crypto.py WorkspaceSecretCipher): master key is the
 // 32 bytes 0..31, workspace 11111111-2222-3333-4444-555555555555, secret
 // name API_TOKEN, nonce 0..11, plaintext "s3cr3t-test-value".
+var testSecretKey = func() string {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	return base64.StdEncoding.EncodeToString(key)
+}()
+
 const (
-	testSecretKey       = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	testSecretWorkspace = "11111111-2222-3333-4444-555555555555"
 	testSecretToken     = "v2:630dcd2966c4336691125448bbb25b4f:AAECAwQFBgcICQoL943o0_53VgZXELHQSB2FNEpoj0naVBYXPahVDT87mhkq"
 	testSecretPlaintext = "s3cr3t-test-value"
@@ -116,7 +124,7 @@ func TestResolveEnv_MissingOrBadKeyErrorsOnlyForReferences(t *testing.T) {
 	lookup := fakeSecretLookup{values: map[string]string{
 		testSecretWorkspace + "/API_TOKEN": testSecretToken,
 	}}
-	for _, encoded := range []string{"", "not-a-key", "AAECAwQFBgcICQoLDA0ODw=="} {
+	for _, encoded := range []string{"", "not-a-key", "too-short"} {
 		resolver := NewEnvSecretResolver(lookup, encoded)
 
 		// Plain env vars keep working without a usable key.

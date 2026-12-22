@@ -79,7 +79,12 @@ def test_m6_helm_chart_structure_and_security_posture() -> None:
             assert "@" in container["image"]
             assert sha256_pattern.fullmatch(container["image"].rsplit("@", 1)[1])
             key_env = [entry for entry in container.get("env", []) if entry["name"] == "SECRET_ENCRYPTION_KEY"]
-            if name == "hamicloud-api" and container["name"] == "api":
+            # Only the API (encrypts) and executor (decrypts at job start)
+            # get the key; the scheduler never sees it.
+            if (name, container["name"]) in {
+                ("hamicloud-api", "api"),
+                ("hamicloud-executor", "executor"),
+            }:
                 assert key_env == [{
                     "name": "SECRET_ENCRYPTION_KEY",
                     "valueFrom": {"secretKeyRef": {
